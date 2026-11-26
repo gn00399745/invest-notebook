@@ -5,7 +5,7 @@
 const NAV = [
   { g: 'assets', ic: '💰', t: '資產', pages: [['home', '資產總覽'], ['ledger', '收支記帳'], ['trades', '交易紀錄']] },
   { g: 'research', ic: '🔍', t: '研究', pages: [['radar', '選股'], ['themes', '趨勢與產業'], ['cards', '個股研究卡'], ['etf', 'ETF 健檢']], hide: [['picks', '策略組合'], ['industry', '產業定位']] },
-  { g: 'market', ic: '🌐', t: '市場', pages: [['market', '市場總覽'], ['monitor', '監控提醒']], hide: [['timing', '進出場時機'], ['extreme', '極端訊號'], ['macro', '總經'], ['cycles', '週期研究'], ['metfx', '黃金・匯率']] },
+  { g: 'market', ic: '🌐', t: '市場', pages: [['market', '市場總覽'], ['entry', '進場計畫'], ['monitor', '監控提醒']], hide: [['timing', '進出場時機'], ['extreme', '極端訊號'], ['macro', '總經'], ['cycles', '週期研究'], ['metfx', '黃金・匯率']] },
   { g: 'plan', ic: '🎯', t: '計畫', pages: [['plan', '財務計畫'], ['review', '投資覆盤']], hide: [['claims', '驗證想法']] },
   { g: 'more', ic: '📚', t: '學習', pages: [['learn', '技術分析教學'], ['overview', '投資流程與資料來源'], ['settings', '設定與備份']] },
 ];
@@ -25,6 +25,7 @@ function navBadges() {
     const pend = (S.reviews || []).filter(r => !r.result).length;
     if (pend) b.review = [pend, 'gold'];
     if (S.monAlerts?.length) b.monitor = [S.monAlerts.length, 'red'];
+    const ed = typeof entryDue === 'function' ? entryDue() : 0; if (ed) b.entry = [ed, 'gold'];
     if (S.pendingDca?.length) b.home = [S.pendingDca.length, 'gold'];
   } catch (e) { /* 資料不全時不顯示 */ }
   return b;

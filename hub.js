@@ -130,6 +130,7 @@ PAGES.market = () => {
   const hero = `<div class="card wide hub-hero"><div class="hub-k">今天該怎麼做・台股</div>
     ${V ? `<div class="hub-t">${V.M.ic} ${esc(V.M.n)}</div><p class="hub-p">${esc(V.t)}</p>
     <div class="hub-acts"><div><em>定期定額</em><b>${A[0]}</b></div><div><em>單筆加碼</em><b>${A[1]}</b></div><div><em>手上持股</em><b>${A[2]}</b></div></div>
+    <button class="en-cta" data-go="entry">💰 有一筆錢想買進？排一個分批進場計畫 ›</button>
     <div class="hub-sub">${Pt ? `景氣 ${PHASE[Pt].ic} ${Pt}・` : ''}溫度 ${EXT_Z[V.z].ic} ${EXT_Z[V.z].n} ${fmt(V.temp, 0)}・外部環境 ${SIG_IC[M.lv[0]] || ''} ${M.lv[1] || '讀取中'}${U ? `<br>🇺🇸 美股：${U.M.ic} ${esc(U.M.short)}（溫度 ${fmt(U.temp, 0)}）` : ''}</div>` : '<div class="hub-t">讀取市場資料中…</div><p class="hub-p">第一次約需 20 秒。</p>'}</div>`;
   const map = `<div class="card wide"><h3 class="gold-bar">🧭 市場地圖：現在在哪一格</h3><div class="help">直的看股市冷熱，橫的看景氣。<b>國旗所在的格子，就是現在該用的做法。</b></div>
     <div class="mk-two"><div>${mkMap(pts)}</div><div><div class="pl-lbl">近兩年的溫度走勢</div>${mkTrend()}</div></div></div>`;

@@ -1389,3 +1389,26 @@ i.c1, .w-legend i.c1 { background: #3b82c4; } i.c2, .w-legend i.c2 { background:
 .gas-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, rgba(127,127,127,.25)); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .gas-item span { font-size: 12px; color: var(--muted); }
 .gas-item:hover { border-color: var(--gold, #c9a227); }
+
+/* 進場計畫 */
+.en-cta { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--gold, #c9a227); background: transparent; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.en-sec { font-weight: 700; font-size: 15px; margin: 16px 0 8px; }
+.en-ctx { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.en-ctx > div { background: rgba(127,127,127,.1); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.en-ctx em { display: block; font-style: normal; font-size: 12px; color: var(--muted); } .en-ctx b { font-size: 15px; } .en-ctx small { display: block; font-size: 12px; color: var(--muted); }
+.en-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.en-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px; border-radius: 12px; border: 1.5px solid rgba(127,127,127,.3); background: transparent; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.en-pick button.on { border-color: var(--gold, #c9a227); background: rgba(201,162,39,.12); }
+.en-pick span { font-size: 22px; } .en-pick b { font-size: 14px; line-height: 1.35; } .en-pick em { font-style: normal; font-size: 13px; color: var(--gold, #c9a227); font-weight: 700; } .en-pick small { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.en-list { display: grid; gap: 6px; margin: 6px 0 10px; }
+.en-b { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(127,127,127,.08); }
+.en-b > div { flex: 1; min-width: 0; } .en-b b { font-size: 14px; } .en-b small, .en-b em { display: block; font-size: 12px; color: var(--muted); font-style: normal; }
+.en-b.due { background: rgba(201,162,39,.16); } .en-b.ok { opacity: .6; } .en-i { font-size: 18px; }
+.en-prog { height: 8px; border-radius: 4px; background: rgba(127,127,127,.2); overflow: hidden; margin: 4px 0 6px; } .en-prog > div { height: 100%; background: var(--gold, #c9a227); }
+.en-bt { margin-top: 14px; } .en-bt summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+.en-tb { display: grid; grid-template-columns: minmax(84px, 1.3fr) repeat(4, 1fr); gap: 0; font-size: 13px; margin: 8px 0; }
+.en-tb > * { padding: 6px 4px; text-align: right; border-bottom: 1px solid rgba(127,127,127,.2); min-width: 0; }
+.en-tb .h2 { grid-column: span 2; text-align: center; font-weight: 700; } .en-tb i { font-style: normal; font-size: 11px; color: var(--muted); }
+.en-tb b { text-align: left; font-weight: 600; } .en-tb b.on { color: var(--gold, #c9a227); } .en-tb .neg { color: var(--fall); }
+@media (max-width: 520px) { .en-pick { grid-template-columns: 1fr; } .en-pick button { display: grid; grid-template-columns: 30px 1fr; column-gap: 8px; } .en-pick button > * { grid-column: 2; } .en-pick button span { grid-column: 1; grid-row: 1 / 4; } }
+.en-more summary { cursor: pointer; font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
