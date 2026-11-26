@@ -67,7 +67,7 @@ function enDraft() { S.enDraft = S.enDraft || { code: '0050', amt: '', style: ''
 function enContextHTML(I) {
   const V = typeof verdict === 'function' ? verdict('tw') : null, vol = I?.vol, hiVol = vol && vol.pct >= 80;
   const temp = V ? `${EXT_Z[V.z].ic} 台股${EXT_Z[V.z].n}（溫度 ${fmt(V.temp, 0)}）` : '台股溫度讀取中';
-  const vtxt = vol ? `近 20 日波動 ${vol.now}%，比過去三年 ${vol.pct}% 的日子還大` : '';
+  const vtxt = vol ? `近 20 日年化波動 ${vol.now}%，${vol.pct >= 99 ? '是過去三年最劇烈的時候' : `比過去三年 ${vol.pct}% 的日子還大`}` : '';
   return `<div class="en-ctx"><div><em>市場現在</em><b>${temp}</b></div>${vol ? `<div><em>這檔的波動</em><b>${hiVol ? '🌊 很大' : vol.pct >= 50 ? '〰️ 偏大' : '😌 正常'}</b><small>${vtxt}</small></div>` : ''}</div>
     <p class="help">回測發現：市場冷熱和波動大小，<b>幾乎不影響一次買和分批哪個賺比較多</b>，影響最大的是「買完之後帳面會跌多深」。${hiVol ? '現在波動大，一次買的話第一年帳面平均可能跌 2 成，要先想清楚撐不撐得住。' : ''}</p>`;
 }
