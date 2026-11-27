@@ -10,11 +10,14 @@
  * 5. 按「部署」並授權，複製「網頁應用程式網址」（結尾是 /exec），貼到 App 的設定頁
  *
  * 之後改了程式碼要重新部署：「部署」→「管理部署作業」→ 編輯 → 版本選「新版本」。
+ * （網址不會變，App 和 iPhone 捷徑都不用改）
  */
 const PASSWORD = '請改成你自己的密碼';
 const KEEP = 30;        // 保留最近幾份備份
 const CHUNK = 45000;    // 每格最多 5 萬字，留一點空間
 const DATA_SHEET = '_備份資料';
+const INBOX_SHEET = '記帳收件匣'; // iPhone 捷徑送來的 Apple Pay 消費，App 打開時收走
+const TZ = 'Asia/Taipei';
 
 // 這些清單會另外整理成好讀的工作表（只放最新一份）
 const READABLE = {
@@ -29,7 +32,8 @@ function doGet() {
 
 function doPost(e) {
   let req;
-  try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: '格式錯誤' }); }
+  try { req = JSON.parse(e.postData.contents); } catch (err) { req = e.parameter || {}; } // 捷徑也可以用表單格式送
+  if (!req || !req.action) return out({ ok: false, error: '格式錯誤' });
   if (!PASSWORD || PASSWORD === '請改成你自己的密碼') return out({ ok: false, error: '請先在 Apps Script 裡設定密碼並重新部署' });
   if (req.key !== PASSWORD) return out({ ok: false, error: '密碼不對' });
   const lock = LockService.getScriptLock();
@@ -39,6 +43,9 @@ function doPost(e) {
     if (req.action === 'backup') return out(backup(req));
     if (req.action === 'list') return out(list());
     if (req.action === 'get') return out(getOne(req.id));
+    if (req.action === 'quick') return out(quick(req));
+    if (req.action === 'inbox') return out(inbox());
+    if (req.action === 'ack') return out(ack(req.ids || []));
     return out({ ok: false, error: '未知的動作' });
   } catch (err) {
     return out({ ok: false, error: String(err.message || err) });
@@ -66,7 +73,7 @@ function backup(req) {
   const json = JSON.stringify(req.data || {});
   const sh = dataSheet();
   const id = Utilities.getUuid().slice(0, 8);
-  const time = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+  const time = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
   // 每段前面加 ~，避免試算表把內容當成公式或數字
   const parts = [];
   for (let i = 0; i < json.length; i += CHUNK) parts.push('~' + json.slice(i, i + CHUNK));
@@ -100,6 +107,48 @@ function getOne(id) {
   const r = sh.getRange(i + 2, 1, 1, width).getValues()[0];
   const json = r.slice(5).filter(x => x !== '').map(strip).join('');
   return { ok: true, time: strip(r[0]), id: strip(r[1]), data: JSON.parse(json) };
+}
+
+/* ---------- 記帳收件匣：iPhone 捷徑 → 試算表 → App ---------- */
+function inboxSheet() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(INBOX_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(INBOX_SHEET);
+    sh.getRange(1, 1, 1, 6).setValues([['時間', '金額', '商店', '卡片', '編號', '狀態']]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function quick(req) {
+  // 捷徑送來的金額可能是「NT$1,234」這種格式
+  const amt = parseFloat(String(req.amt || req.amount || '').replace(/[^0-9.]/g, ''));
+  if (!(amt > 0)) return { ok: false, error: '金額不對' };
+  const id = Utilities.getUuid().slice(0, 8);
+  const time = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm');
+  const sh = inboxSheet();
+  sh.appendRow(['~' + time, amt, '~' + String(req.m || req.merchant || ''), '~' + String(req.card || ''), '~' + id, '~待匯入']);
+  return { ok: true, id: id, text: '已記下 ' + amt + ' 元' };
+}
+
+function inbox() {
+  const sh = inboxSheet();
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return { ok: true, items: [] };
+  const v = sh.getRange(2, 1, n, 6).getValues();
+  return { ok: true, items: v.filter(r => strip(r[5]) === '待匯入').map(r => ({ time: strip(r[0]), amt: +r[1], m: strip(r[2]), card: strip(r[3]), id: strip(r[4]) })) };
+}
+
+function ack(ids) {
+  const sh = inboxSheet();
+  const n = sh.getLastRow() - 1;
+  if (n < 1 || !ids.length) return { ok: true, n: 0 };
+  const v = sh.getRange(2, 5, n, 2).getValues();
+  let k = 0;
+  v.forEach((r, i) => { if (ids.indexOf(strip(r[0])) >= 0 && strip(r[1]) === '待匯入') { v[i][1] = '~已匯入'; k++; } });
+  sh.getRange(2, 5, n, 2).setValues(v);
+  return { ok: true, n: k };
 }
 
 function strip(x) {
