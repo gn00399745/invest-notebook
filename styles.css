@@ -1458,3 +1458,9 @@ i.c1, .w-legend i.c1 { background: #3b82c4; } i.c2, .w-legend i.c2 { background:
 .lsum { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .cbar-go { cursor: pointer; border-radius: 8px; }
 .cbar-go.on { background: var(--bg); outline: 2px solid var(--navy-2); }
+
+.bk-tag.warn { color: #d9822b; font-weight: 600; }
+.bk-r.maybe { background: rgba(255, 196, 0, .08); }
+.inv-diff { display: block; color: var(--muted); font-size: 12px; }
+.bk-note { display: block; font-size: 12px; line-height: 1.35; color: var(--gold, #c9a227); white-space: normal; margin-top: 2px; }
+.bk-note.warn { color: #d9822b; font-weight: 600; }

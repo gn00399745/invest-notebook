@@ -32,6 +32,23 @@ function bkDup(date, amt, used) {
   const t = Date.parse(date);
   return S.ledger.find(e => e.type === '支出' && !used.has(e.id) && Math.abs(num(e.amount) - amt) < 0.5 && Math.abs(Date.parse(e.date) - t) <= 864e5);
 }
+// 發票上是公司名稱，手機支付通知常是英文品牌：同一家店的不同寫法
+const BK_ALIAS = [/統一超商|7-?ELEVEN|7-?11/i, /全家|FamilyMart/i, /萊爾富|Hi-?Life/i, /來來|OK ?mart|OK超商/i, /全聯|PX ?Mart/i, /家樂福|家福|Carrefour/i, /好市多|Costco/i, /美廉社|Simple ?Mart/i, /星巴克|統一星巴克|Starbucks/i, /路易莎|Louisa/i, /麥當勞|McDonald/i, /肯德基|KFC/i, /摩斯|\bMOS\b/i, /屈臣氏|Watsons/i, /康是美|COSMED/i, /寶雅|POYA/i, /大創|DAISO/i, /宜得利|NITORI/i, /台灣中油|中油|CPC/i, /台塑石化|Formosa/i, /優步|Uber/i, /富胖達|foodpanda/i, /網路家庭|PChome/i, /富邦媒體|momo/i, /蝦皮|Shopee/i, /遠東百貨|Far ?Eastern/i, /新光三越|Shin ?Kong/i, /誠品|eslite/i, /博客來|books\.com/i];
+function bkSameShop(a, b) {
+  const x = bkNorm(a).toLowerCase(), y = bkNorm(b).toLowerCase(); if (!x || !y) return false;
+  if (x.includes(y) || y.includes(x)) return true;
+  return BK_ALIAS.some(re => re.test(a) && re.test(b));
+}
+// 金額不同，但同一天前後、同一家店、還沒有發票的支出：可能是同一筆（折抵、優惠、分開付款）
+function bkMaybe(x, used) {
+  const t = Date.parse(x.date);
+  return S.ledger.find(e => e.type === '支出' && !used.has(e.id) && !e.inv && Math.abs(Date.parse(e.date) - t) <= 864e5 && bkSameShop(x.shop, e.shop || e.note));
+}
+// 把發票資訊補進已經記的那筆（金額、分類、付款方式不動）
+function bkAttach(e, r) {
+  e.inv = r.inv; e.invd = { ...(r.inv0 || {}), seller: r.shop || '', amt: r.amt, date: r.date };
+  if (r.items) e.items = r.items; if (r.ban) e.ban = r.ban;
+}
 
 /* ---------- CSV 解析 ---------- */
 function bkRows(txt) {
@@ -113,9 +130,10 @@ function bkInvoice(e) {
   openModal({
     title: '發票明細', noSave: true,
     body: `<div class="inv-sum"><b>${esc(e.shop || e.note || '')}</b><span class="inv-amt">${fmt(num(e.amount))}</span></div>
-      <table class="inv-kv">${row('發票日期', esc((e.date || '').replace(/-/g, '/')))}${row('發票號碼', esc(e.inv || ''))}${row('發票狀態', esc(D.status || ''))}${row('折讓', esc(D.allow || ''))}${row('賣方名稱', esc(e.shop || ''))}${row('賣方統一編號', esc(e.ban || ''))}${row('賣方地址', esc(D.addr || ''))}${row('載具', esc(D.carrier || ''))}</table>
+      <table class="inv-kv">${row('發票日期', esc((D.date || e.date || '').replace(/-/g, '/')))}${D.amt != null && Math.abs(D.amt - num(e.amount)) >= 0.5 ? row('發票金額', `${fmt(D.amt)}<small class="inv-diff">（記帳金額 ${fmt(num(e.amount))}，差 ${fmt(Math.abs(D.amt - num(e.amount)))}）</small>`) : ''}${row('發票號碼', esc(e.inv || ''))}${row('發票狀態', esc(D.status || ''))}${row('折讓', esc(D.allow || ''))}${row('賣方名稱', esc(D.seller || e.shop || ''))}${row('賣方統一編號', esc(e.ban || ''))}${row('賣方地址', esc(D.addr || ''))}${row('載具', esc(D.carrier || ''))}</table>
       ${L.length ? `<h4 class="inv-h">消費明細</h4><table class="inv-it"><thead><tr><th>品名</th><th>數量</th><th>單價</th><th>金額</th></tr></thead><tbody>${L.map(([n, q, p, a]) => `<tr class="${bkAmt(a) < 0 ? 'neg' : ''}"><td>${esc(n || '')}</td><td>${esc(q || '')}</td><td>${money0(p)}</td><td>${money0(a)}</td></tr>`).join('')}</tbody></table>`
         : e.items ? `<h4 class="inv-h">消費明細</h4><p>${esc(e.items)}</p><div class="help">這筆是較早匯入的，只有品名。把同一個 CSV 再匯入一次，就會補上數量、單價與金額。</div>` : ''}
+      ${e.src && e.src !== 'csv' ? `<div class="help">這筆原本是${e.src === 'applepay' ? '手機支付自動記' : '手動記'}的，匯入發票時把明細補了上來。</div>` : ''}
       <div class="inv-meta">${esc(e.cat || '')}${typeof payLabel === 'function' && payLabel(e) ? '｜' + esc(payLabel(e)) : ''}${e.noBal ? '｜未動餘額' : ''}</div>
       <button type="button" class="btn-ghost" id="invEdit" style="margin-top:8px">修改分類、金額或付款方式</button>`,
     onDelete: () => { applyLedger(e, -1); S.ledger = S.ledger.filter(y => y.id !== e.id); save(); toast('已刪除'); },
@@ -143,20 +161,25 @@ function bkPreview(list, fileName) {
     // 舊版把同一張發票拆成好幾筆、店名記成「手機條碼」等載具名稱：這次合成一筆換掉
     const olds = x.inv ? S.ledger.filter(e => e.src === 'csv' && e.inv === x.inv) : [];
     const fix = olds.length && (olds.length > 1 || /載具|手機條碼/.test(olds[0].note || '') || (x.items && !olds[0].items)) ? olds : null;
-    const dup = fix ? null : (olds[0] || bkDup(x.date, x.amt, used));
+    const linked = !olds.length && x.inv ? S.ledger.find(e => e.inv === x.inv) : null;
+    const dup = fix ? null : (olds[0] || linked || bkDup(x.date, x.amt, used));
     if (dup) used.add(dup.id);
-    return { ...x, dup, fix, cat: fix ? (fix.find(e => e.cat && e.cat !== '其他')?.cat || bkGuess(x.shop, x.items)) : bkGuess(x.shop, x.items) };
+    const maybe = dup || fix ? null : bkMaybe(x, used);
+    if (maybe) used.add(maybe.id);
+    return { ...x, dup, fix, maybe, cat: fix ? (fix.find(e => e.cat && e.cat !== '其他')?.cat || bkGuess(x.shop, x.items)) : bkGuess(x.shop, x.items) };
   });
-  const fresh = rows.filter(r => !r.dup).length, nFix = rows.filter(r => r.fix).length, nUp = rows.filter(r => r.dup && r.inv && r.dup.inv === r.inv && r.inv0 && !r.dup.invd).length;
+  const fresh = rows.filter(r => !r.dup && !r.maybe).length, nFix = rows.filter(r => r.fix).length, nUp = rows.filter(r => r.dup && r.inv && r.dup.inv === r.inv && r.inv0 && !r.dup.invd).length;
+  const nMg = rows.filter(r => r.dup && r.inv && !r.dup.inv).length, nMb = rows.filter(r => r.maybe).length;
+  const who = e => `${e.src === 'applepay' ? '手機支付' : '已記的'}「${esc(e.note || e.shop || e.cat)}」${fmt(num(e.amount))}`;
   const catSel = (r, i) => `<select name="bkcat${i}">${CATS['支出'].map(([c, ic]) => `<option value="${c}" ${c === r.cat ? 'selected' : ''}>${ic} ${c}</option>`).join('')}</select>`;
   openModal({
-    title: `匯入 ${rows.length} 筆`, saveText: `記下勾選的 ${fresh} 筆`,
-    body: `<p class="lead">${esc(fileName)}：新的 ${fresh} 筆${rows.length - fresh ? `，已記過 ${rows.length - fresh} 筆（沒勾，不會重複記）` : ''}${nFix ? `。其中 ${nFix} 張發票以前被拆成多筆或沒有店名，記下時會換成合併後的一筆` : ''}${nUp ? `。已記過的 ${nUp} 張會補上發票明細` : ''}。分類是自動猜的，改過一次之後同一家店就會記住。</p>
+    title: `匯入 ${rows.length} 筆`, saveText: fresh ? `記下勾選的 ${fresh} 筆` : '確定',
+    body: `<p class="lead">${esc(fileName)}：新的 ${fresh} 筆${rows.length - fresh - nMb ? `，已記過 ${rows.length - fresh - nMb} 筆（沒勾，不會重複記）` : ''}${nFix ? `。其中 ${nFix} 張發票以前被拆成多筆或沒有店名，記下時會換成合併後的一筆` : ''}${nUp ? `。已記過的 ${nUp} 張會補上發票明細` : ''}${nMg ? `。有 ${nMg} 張對到手機支付或手動記的帳，會把發票明細補進那一筆，不另外記` : ''}${nMb ? `。<b>${nMb} 張金額不同，但同一天、同一家店已經有一筆</b>，可能是同一筆消費（折抵、優惠）：預設不勾，只把明細補進那一筆；確定是另一筆消費再勾起來` : ''}。分類是自動猜的，改過一次之後同一家店就會記住。</p>
       ${paySelectHTML({ pay: 'mobile' }, '支出', '付款方式（全部套用）')}
       <label class="tog" style="margin:4px 0 10px"><input type="checkbox" name="noBal" value="1" checked> 只記收支，不改存款餘額</label>
-      <div class="bk-list">${rows.map((r, i) => `<div class="bk-r ${r.dup ? 'dup' : ''}">
-        <label class="bk-ck"><input type="checkbox" data-bki="${i}" ${r.dup ? '' : 'checked'}></label>
-        <div class="bk-t"><b>${esc(bkNorm(r.shop) || r.shop || '（沒有店名）')}</b><em>${esc(r.date.slice(5).replace('-', '/'))}${r.items ? '・' + esc(r.items.slice(0, 40)) : ''}${r.dup ? '・<span class="bk-tag">已記過</span>' : ''}${r.fix ? `・<span class="bk-tag">換掉舊的 ${r.fix.length} 筆</span>` : ''}</em></div>
+      <div class="bk-list">${rows.map((r, i) => `<div class="bk-r ${r.dup ? 'dup' : r.maybe ? 'maybe' : ''}">
+        <label class="bk-ck"><input type="checkbox" data-bki="${i}" ${r.dup || r.maybe ? '' : 'checked'}></label>
+        <div class="bk-t"><b>${esc(bkNorm(r.shop) || r.shop || '（沒有店名）')}</b><em>${esc(r.date.slice(5).replace('-', '/'))}${r.items ? '・' + esc(r.items.slice(0, 40)) : ''}${r.dup && !(r.inv && !r.dup.inv) ? '・<span class="bk-tag">已記過</span>' : ''}${r.fix ? `・<span class="bk-tag">換掉舊的 ${r.fix.length} 筆</span>` : ''}</em>${r.dup && r.inv && !r.dup.inv ? `<small class="bk-note">已記過：${who(r.dup)}，會把明細補進那一筆</small>` : ''}${r.maybe ? `<small class="bk-note warn">可能重複：${who(r.maybe)}。不勾＝把明細補進那一筆</small>` : ''}</div>
         ${catSel(r, i)}<span class="bk-a">${fmt(r.amt)}</span></div>`).join('')}</div>`,
     onSave: (d, body) => {
       const P = parsePay(d.pay), a = acctById(P.acct); let n = 0, last = '';
@@ -169,7 +192,11 @@ function bkPreview(list, fileName) {
       });
       // 已記過、但當時沒存發票明細的：補上 CSV 的資訊（不改金額、分類）
       let up = 0; rows.forEach(r => { const e = r.dup; if (e && r.inv && e.inv === r.inv && r.inv0 && !e.invd) { e.invd = r.inv0; if (r.items) e.items = r.items; if (r.shop) e.shop = r.shop; if (r.ban) e.ban = r.ban; up++; } });
+      // 對到手機支付或手動記的帳（沒勾的）：把發票明細補進那一筆
+      const ckd = new Set([...body.querySelectorAll('[data-bki]')].filter(c => c.checked).map(c => +c.dataset.bki));
+      let mg = 0; rows.forEach((r, i) => { const e = r.dup || r.maybe; if (e && !ckd.has(i) && r.inv && !e.inv && S.ledger.includes(e)) { bkAttach(e, r); mg++; } });
       if (last) S.ledgerMonth = last.slice(0, 7);
+      up += mg;
       toast(n || up ? [n ? `已記下 ${n} 筆` : '', up ? `補上 ${up} 張發票的明細` : ''].filter(Boolean).join('，') : '沒有勾選任何一筆');
     },
   });
