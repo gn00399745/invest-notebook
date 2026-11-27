@@ -660,10 +660,24 @@ PAGES.home = () => {
 };
 
 /* ---------- 收支頁 ---------- */
+let LCAT = '';
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-lcat]'); if (!t) return;
+  const k = t.dataset.lcat, fromBar = t.classList.contains('cbar-go');
+  LCAT = fromBar && LCAT === k ? '' : k; const y = scrollY; render(); scrollTo(0, y);
+  if (fromBar) setTimeout(() => document.getElementById('lList')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+});
 PAGES.ledger = () => {
   const m = S.ledgerMonth || ym(today()), M = monthStats(m);
+  const lk = e => e.type === '轉帳' ? '轉帳|繳卡費' : `${e.type}|${e.cat || '未分類'}`, cnt = {}, amt = {};
+  M.list.forEach(e => { const k = lk(e); cnt[k] = (cnt[k] || 0) + 1; amt[k] = (amt[k] || 0) + toTWD(e.amount, e.ccy); });
+  const ord = { 支出: 0, 收入: 1, 轉帳: 2 }, keys = Object.keys(cnt).sort((a, b) => ord[a.split('|')[0]] - ord[b.split('|')[0]] || amt[b] - amt[a]);
+  if (LCAT && !cnt[LCAT]) keys.push(LCAT);
+  const shown = LCAT ? M.list.filter(e => lk(e) === LCAT) : M.list;
+  const chips = keys.length > 1 || LCAT ? `<div class="chips lcats"><button type="button" class="chip ${LCAT ? '' : 'on'}" data-lcat="">全部 ${M.list.length}</button>${keys.map(k => { const [t, c] = k.split('|'); return `<button type="button" class="chip ${k === LCAT ? 'on' : ''}" data-lcat="${esc(k)}">${t === '轉帳' ? '💳' : catIcon(t, c)} ${esc(c)}${t === '收入' && keys.some(x => x === '支出|' + c) ? '（收入）' : ''} ${cnt[k] || 0}</button>`; }).join('')}</div>` : '';
+  const lsum = LCAT ? `<div class="lsum">${esc(LCAT.split('|')[1])}：${shown.length} 筆，合計 <b>${fmt(amt[LCAT] || 0)}</b></div>` : '';
   const groups = {};
-  [...M.list].sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach(e => { (groups[e.date] = groups[e.date] || []).push(e); });
+  [...shown].sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach(e => { (groups[e.date] = groups[e.date] || []).push(e); });
   const rows = Object.entries(groups).map(([d, es]) => `<div class="lday">${esc(d.slice(5).replace('-', '/'))}</div>` + es.map(e => `<div class="lrow ${e.type === '轉帳' ? 'xfer' : ''}" data-edit="ledger" data-id="${e.id}"><span class="l-ic">${e.type === '轉帳' ? '💳' : catIcon(e.type, e.cat)}</span><span class="l-t"><b>${esc(e.note || e.cat)}</b>${e.items ? `<small class="l-it">${esc(e.items)}</small>` : ''}<em>${esc(e.type === '轉帳' ? '繳卡費（不計入支出）' : e.cat)}${payLabel(e) ? '｜' + esc(payLabel(e)) : ''}${e.auto ? '｜自動' : ''}${e.noBal ? '｜未動餘額' : ''}${e.rc ? '｜✓已對帳' : ''}</em></span><span class="l-v ${e.type === '收入' ? 'good' : e.type === '轉帳' ? '' : 'bad'}">${e.type === '收入' ? '+' : '−'}${money(num(e.amount), e.ccy || 'TWD')}</span></div>`).join('')).join('');
   const rec = S.recurring.map(r => r.kind === '薪資單' ? payslipRow(r) : `<div class="lrow" data-edit="recurring" data-id="${r.id}"><span class="l-ic">${r.kind === '定期定額' ? '📈' : r.kind === '員工認股' ? '🏢' : catIcon(r.kind, r.cat)}</span><span class="l-t"><b>${esc(r.name)}</b><em>每${r.freq === '年' ? `年 ${r.month} 月` : '月'} ${r.day} 號${r.disc ? `｜市價 ${r.disc}%` : ''}${payLabel(r) ? '｜' + esc(payLabel(r)) : ''}</em></span><span class="l-v ${r.kind === '收入' ? 'good' : ''}">${fmt(num(r.amount))}</span></div>`).join('');
   const byPay = {}; M.list.filter(e => e.type === '支出').forEach(e => { const k = e.card ? '信用卡' : e.acct ? '帳戶扣款' : ({ cash: '現金', mobile: '行動支付', other: '其他' })[e.pay] || '未指定'; byPay[k] = (byPay[k] || 0) + toTWD(e.amount, e.ccy); });
@@ -671,9 +685,9 @@ PAGES.ledger = () => {
   return `<h2>收支</h2>${missingCard()}
   <div class="mnav"><button class="btn-small ghost" data-act="mprev">‹</button><b>${m.replace('-', ' 年 ')} 月</b><button class="btn-small ghost" data-act="mnext">›</button></div>
   <div class="card"><div class="mstats"><div><em>收入</em><b class="good">${fmt(M.inc)}</b></div><div><em>支出</em><b class="bad">${fmt(M.exp)}</b></div><div><em>結餘</em><b>${fmt(M.net)}</b></div><div><em>儲蓄率</em><b>${M.rate == null ? '—' : fmt(M.rate, 0) + '%'}</b></div></div>
-    ${M.cats.length ? `<div style="margin-top:10px">${M.cats.map(([c, v]) => bar(c, v, M.cats[0][1], catIcon('支出', c))).join('')}</div>` : ''}${payMix}
+    ${M.cats.length ? `<div style="margin-top:10px">${M.cats.map(([c, v]) => `<div class="cbar-go ${LCAT === '支出|' + c ? 'on' : ''}" data-lcat="${esc('支出|' + c)}">${bar(c, v, M.cats[0][1], catIcon('支出', c))}</div>`).join('')}</div>` : ''}${payMix}
     <div class="btn-row" style="margin-top:10px"><button class="btn-primary" data-act="exp">＋ 記支出</button><button class="btn-ghost" data-act="inc">＋ 記收入</button></div></div>
-  <div class="card"><h3 class="gold-bar">明細</h3>${rows || '<div class="empty">這個月還沒有紀錄。</div>'}</div>
+  <div class="card" id="lList"><h3 class="gold-bar">明細</h3>${chips}${lsum}${rows || `<div class="empty">${LCAT ? '這個月沒有這個分類的紀錄。' : '這個月還沒有紀錄。'}</div>`}</div>
   <div class="card"><div class="card-head"><h3 class="gold-bar">固定收支與定期定額</h3><div class="btn-row"><button class="btn-small ghost" data-act="payslip">＋ 薪資單</button><button class="btn-small" data-act="recur">＋ 新增</button></div></div>
     ${rec || '<div class="empty">把薪水、房租、手機費、保費、定期定額設成固定項目，到了扣款日會自動記帳，你只需要記零星花費。</div>'}</div>
   ${cardsCard()}`;
