@@ -1437,3 +1437,18 @@ i.c1, .w-legend i.c1 { background: #3b82c4; } i.c2, .w-legend i.c2 { background:
 .bk-tag { color: var(--gold, #c9a227); }
 .bk-kv { margin-top: 6px; font-size: 13px; line-height: 1.9; }
 .bk-kv code { display: inline-block; min-width: 54px; margin-right: 6px; font-size: 12px; background: var(--line, rgba(127,127,127,.15)); padding: 1px 6px; border-radius: 4px; }
+
+/* 發票明細 */
+.inv-sum { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 2px 0 10px; }
+.inv-sum b { font-size: 17px; } .inv-amt { font-size: 22px; font-weight: 700; color: var(--red); font-variant-numeric: tabular-nums; }
+.inv-kv { width: 100%; border-collapse: collapse; font-size: 14px; }
+.inv-kv th { text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; padding: 5px 12px 5px 0; vertical-align: top; width: 1%; }
+.inv-kv td { padding: 5px 0; word-break: break-all; }
+.inv-h { margin: 14px 0 6px; font-size: 14px; }
+.inv-it { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.inv-it th { font-weight: 500; color: var(--muted); text-align: right; padding: 4px 0 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.inv-it th:first-child, .inv-it td:first-child { text-align: left; padding-left: 0; }
+.inv-it td { text-align: right; padding: 6px 0 6px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; vertical-align: top; }
+.inv-it td:first-child { word-break: break-word; }
+.inv-it tr.neg td { color: var(--green); }
+.inv-meta { margin-top: 10px; font-size: 12.5px; color: var(--muted); }

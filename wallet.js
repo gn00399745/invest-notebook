@@ -745,7 +745,7 @@ const _editW = editRecord;
 editRecord = function (key, id) {
   if (key === 'accounts' || key === 'insurance' || key === 'property' || key === 'metals') return editAsset(key, id);
   if (key === 'ccards') return openCard(id);
-  if (key === 'ledger') { const x = S.ledger.find(y => y.id === id); if (x?.type === '轉帳') return openModal({ title: '繳卡費紀錄', noSave: true, body: `<div style="font-size:15px">${esc(x.date)}　${esc(x.note)}<br>金額 <b>${fmt(num(x.amount))}</b>　從 ${esc(acctById(x.acct)?.name || '未指定帳戶')}</div><div class="help" style="margin-top:8px">要修改請刪除後重新按「繳卡費」。刪除會把金額加回存款帳戶。</div>`, onDelete: () => { applyLedger(x, -1); S.ledger = S.ledger.filter(y => y.id !== id); save(); toast('已刪除'); } }); return openLedger({}, id); }
+  if (key === 'ledger') { const x = S.ledger.find(y => y.id === id); if (x?.type === '轉帳') return openModal({ title: '繳卡費紀錄', noSave: true, body: `<div style="font-size:15px">${esc(x.date)}　${esc(x.note)}<br>金額 <b>${fmt(num(x.amount))}</b>　從 ${esc(acctById(x.acct)?.name || '未指定帳戶')}</div><div class="help" style="margin-top:8px">要修改請刪除後重新按「繳卡費」。刪除會把金額加回存款帳戶。</div>`, onDelete: () => { applyLedger(x, -1); S.ledger = S.ledger.filter(y => y.id !== id); save(); toast('已刪除'); } }); if (x && x.src === 'csv' && (x.inv || x.invd) && typeof bkInvoice === 'function') return bkInvoice(x); return openLedger({}, id); }
   if (key === 'recurring') return openRecurring(id);
   return _editW(key, id);
 };
