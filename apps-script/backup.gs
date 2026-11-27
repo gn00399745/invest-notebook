@@ -115,21 +115,53 @@ function inboxSheet() {
   let sh = ss.getSheetByName(INBOX_SHEET);
   if (!sh) {
     sh = ss.insertSheet(INBOX_SHEET);
-    sh.getRange(1, 1, 1, 6).setValues([['時間', '金額', '商店', '卡片', '編號', '狀態']]).setFontWeight('bold');
+    sh.getRange(1, 1, 1, 7).setValues([['時間', '金額', '商店', '卡片', '編號', '狀態', '通知原文']]).setFontWeight('bold');
     sh.setFrozenRows(1);
   }
   return sh;
 }
 
 function quick(req) {
-  // 捷徑送來的金額可能是「NT$1,234」這種格式
-  const amt = parseFloat(String(req.amt || req.amount || '').replace(/[^0-9.]/g, ''));
-  if (!(amt > 0)) return { ok: false, error: '金額不對' };
-  const id = Utilities.getUuid().slice(0, 8);
-  const time = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm');
+  let amt, m = String(req.m || req.merchant || ''), card = String(req.card || '');
+  if (req.text != null || req.title != null) {
+    // Android：MacroDroid 送來的是通知標題和內文，從文字裡找金額和店名
+    const P = parseNote(String(req.title || ''), String(req.text || ''), card);
+    if (P.skip) return { ok: true, skipped: P.skip };
+    amt = P.amt; m = m || P.m; card = P.card;
+  } else {
+    // iPhone 捷徑送來的金額可能是「NT$1,234」這種格式
+    amt = parseFloat(String(req.amt || req.amount || '').replace(/[^0-9.]/g, ''));
+  }
+  if (!(amt > 0)) return { ok: false, error: '找不到金額' };
   const sh = inboxSheet();
-  sh.appendRow(['~' + time, amt, '~' + String(req.m || req.merchant || ''), '~' + String(req.card || ''), '~' + id, '~待匯入']);
-  return { ok: true, id: id, text: '已記下 ' + amt + ' 元' };
+  // 同一則通知可能被送兩次：2 分鐘內同金額、同店名就不再記
+  const n = sh.getLastRow() - 1, now = new Date();
+  if (n > 0) {
+    const last = sh.getRange(Math.max(2, n - 3), 1, Math.min(n, 5), 3).getValues();
+    if (last.some(r => +r[1] === amt && strip(r[2]) === m && now - new Date(strip(r[0]).replace(' ', 'T') + ':00+08:00') < 120000)) return { ok: true, skipped: '重複的通知' };
+  }
+  const id = Utilities.getUuid().slice(0, 8);
+  const time = Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm');
+  sh.appendRow(['~' + time, amt, '~' + m, '~' + card, '~' + id, '~待匯入', '~' + String(req.text || '').slice(0, 200)]);
+  return { ok: true, id: id, text: '已記下 ' + amt + ' 元' + (m ? '（' + m + '）' : '') };
+}
+
+// 從付款通知的文字找出金額、店名、卡片。寫法不固定，所以多試幾種常見句型
+function parseNote(title, text, app) {
+  const all = (title + ' ' + text).replace(/\s+/g, ' ');
+  if (/退款|退貨|退刷|失敗|未成功|拒絕|取消|refund|declined|failed/i.test(all)) return { skip: '退款或失敗的通知' };
+  const num = x => parseFloat(String(x).replace(/,/g, ''));
+  let a = all.match(/(?:NT\$|NTD|TWD|新臺幣|新台幣|台幣|臺幣|\$)\s*([\d,]+(?:\.\d{1,2})?)/i) || all.match(/([\d,]+(?:\.\d{1,2})?)\s*元/);
+  const amt = a ? num(a[1]) : 0;
+  // 店名：「付款給 X」「於 X 消費」「at X」「to X」；Google 錢包常把店名放在通知標題
+  const pats = [/(?:付款給|支付給|付給|付款至|消費於)\s*[:：]?\s*([^，,。\n]+?)(?:\s*(?:NT\$|\$|新臺幣|新台幣|消費|付款|$|[，,。]))/,
+    /(?:於|在)\s*([^\s，,。\d\/]+?)\s*(?:消費|刷卡|交易|付款)/, /(?:給|至)\s+([^，,。]+?)\s*(?:$|[，,。])/, /\b(?:to|at)\s+(.+?)(?:\s+(?:with|using|on)\b|[.,]|$)/i, /商店[:：]\s*([^，,。\s]+)/];
+  let m = '';
+  for (const re of pats) { const x = all.match(re); if (x && x[1] && !/^[\d\s$,.]+$/.test(x[1])) { m = x[1].trim(); break; } }
+  const generic = /google|錢包|wallet|pay|銀行|信用卡|bank|card|通知|交易|消費|付款/i;
+  if (!m && title && !generic.test(title) && !/[\d$]/.test(title)) m = title.trim();
+  const last4 = (all.match(/(?:•+|\*+|末四碼|尾數|卡號)\s*(\d{4})/) || [])[1];
+  return { amt: amt, m: m.slice(0, 40), card: [app, last4 ? '末四碼 ' + last4 : ''].filter(Boolean).join(' ') };
 }
 
 function inbox() {

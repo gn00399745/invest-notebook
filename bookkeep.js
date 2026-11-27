@@ -155,6 +155,9 @@ document.addEventListener('change', e => {
 function bkCard(name) {
   if (!name) return null;
   const k = bkNorm(name).toLowerCase(), cs = S.ccards || [];
+  // 通知裡有卡號末四碼時，對卡片名稱裡的四位數字（例如「玉山 Pi 卡 1234」）
+  const l4 = (String(name).match(/末四碼 ?(\d{4})/) || [])[1];
+  if (l4) { const hit = cs.find(c => String(c.name).includes(l4)); if (hit) return hit; }
   return cs.find(c => bkNorm(c.name).toLowerCase() === k) || cs.find(c => { const n = bkNorm(c.name).toLowerCase(); return n && (k.includes(n) || n.includes(k)); }) ||
     cs.find(c => { const b = (bkNorm(c.name).match(/^[一-龥]{2}/) || [])[0]; return b && k.includes(b.toLowerCase()); }) || null;
 }
@@ -179,7 +182,7 @@ async function bkInbox(manual) {
       S.ledger.push(e); applyLedger(e, 1); added.push(e);
     });
     if (ids.length) await gasCall({ action: 'ack', ids });
-    if (added.length) { save(); toast(`Apple Pay 自動記了 ${added.length} 筆：${added.slice(0, 3).map(e => `${e.note} ${fmt(num(e.amount))}`).join('、')}${added.length > 3 ? '…' : ''}`); if (['home', 'ledger'].includes(current)) render(); }
+    if (added.length) { save(); toast(`手機支付自動記了 ${added.length} 筆：${added.slice(0, 3).map(e => `${e.note} ${fmt(num(e.amount))}`).join('、')}${added.length > 3 ? '…' : ''}`); if (['home', 'ledger'].includes(current)) render(); }
     else if (manual) toast(o.items.length ? '都已經記過了' : '收件匣是空的');
   } catch (e) {
     if (manual) toast(/未知的動作/.test(e.message) ? '請把 Apps Script 換成新版程式碼，並重新部署（新版本）' : '讀取失敗：' + e.message);
@@ -207,6 +210,27 @@ function bkShortcutHelp() {
   });
 }
 
+// Android：MacroDroid 讀 Google 錢包（或銀行 App）的付款通知，送到試算表
+const bkBody = () => `{"key":"這裡換成你的備份密碼","action":"quick","title":"[notification_title]","text":"[notification]","card":"[app_name]"}`;
+function bkAndroidHelp() {
+  const c = gasCfg();
+  openModal({
+    title: '設定 Android：Google Pay 付款後自動記帳', noSave: true,
+    body: `<p class="lead">Google 錢包付款後會跳出通知。用免費的 <b>MacroDroid</b> App 把通知內容送到你的 Google 試算表，試算表會從文字裡找出金額和店名，下次打開 App 就自動記好。</p>
+      ${c.url ? '' : '<p class="lead" style="color:var(--rise)">⚠️ 要先到「設定與備份」接上 Google 試算表。</p>'}
+      <ol class="gas-steps">
+        <li>到 Play 商店安裝「<b>MacroDroid</b>」，打開後按「<b>新增巨集</b>」</li>
+        <li><b>觸發條件</b>：選「通知」→「已收到通知」→ 應用程式選「<b>Google 錢包</b>」（也可以加選銀行 App，連實體卡刷卡也抓得到）→ 內容選「任何」。第一次會要求開<b>通知存取權</b>，請允許</li>
+        <li><b>動作</b>：選「網路」→「<b>HTTP 請求</b>」→ 方法選 <b>POST</b>，網址貼上：<br><button type="button" class="btn-small" id="bkCopyUrl" ${c.url ? '' : 'disabled'}>複製我的 Apps Script 網址</button></li>
+        <li>內容類型選 <b>application/json</b>，內容貼上這段，再把「這裡換成你的備份密碼」改成你的密碼：<br><button type="button" class="btn-small" id="bkCopyBody">複製內容</button>
+          <div class="bk-kv"><code>[notification_title]</code>通知標題（通常是店名）<br><code>[notification]</code>通知內文（金額、卡號末四碼）<br><code>[app_name]</code>哪個 App 發的通知</div>
+          <div class="help">這三個方括號是 MacroDroid 的「魔術文字」。如果你的版本名稱不同，在內容欄按「…」從清單插入標題、內文、App 名稱即可。</div></li>
+        <li>儲存巨集。到手機「設定 → 電池」把 MacroDroid 設成<b>不限制</b>，不然手機可能把它關掉</li>
+      </ol>
+      <div class="help">設好後付一筆，再到這頁按「↻ 收進來」確認。退款、付款失敗的通知會自動略過；同一則通知送兩次也只記一次。<br>在信用卡名稱後面加上卡號末四碼（例如「玉山 Pi 卡 1234」），通知裡有末四碼時就會自動算到那張卡。<br>通知的寫法各家不同，如果金額或店名抓錯，試算表「記帳收件匣」的「通知原文」欄有原始文字，可以貼給我調整。Google 錢包的付款通知不能關掉。</div>`,
+  });
+}
+
 /* ---------- 收支頁：懶人記帳卡片 ---------- */
 {
   const base = PAGES.ledger;
@@ -215,8 +239,8 @@ function bkShortcutHelp() {
     const ap = S.ledger.filter(e => e.src === 'applepay' && ym(e.date || '') === m).length, cv = S.ledger.filter(e => e.src === 'csv' && ym(e.date || '') === m).length;
     const card = `<div class="card"><h3 class="gold-bar">⚡ 懶人記帳</h3>
       <div class="bk-two">
-        <div class="bk-way"><b>📱 Apple Pay 自動記</b><span>${c.url ? (ap ? `這個月自動記了 ${ap} 筆` : '付款後自動送進來，打開 App 就記好') : '要先接上 Google 試算表'}</span>
-          <div class="btn-row">${c.url ? '<button class="btn-small" id="bkPull">↻ 收進來</button>' : '<button class="btn-small" data-go="settings">去設定</button>'}<button class="btn-small ghost" id="bkHow">設定 iPhone</button></div></div>
+        <div class="bk-way"><b>📱 手機支付自動記</b><span>${c.url ? (ap ? `這個月自動記了 ${ap} 筆` : 'Apple Pay、Google Pay 付款後自動送進來') : '要先接上 Google 試算表'}</span>
+          <div class="btn-row">${c.url ? '<button class="btn-small" id="bkPull">↻ 收進來</button>' : '<button class="btn-small" data-go="settings">去設定</button>'}<button class="btn-small ghost" id="bkHow">iPhone</button><button class="btn-small ghost" id="bkHowA">Android</button></div></div>
         <div class="bk-way"><b>🧾 匯入電子發票</b><span>${cv ? `這個月匯入了 ${cv} 筆` : '一個月一次，LINE Pay、街口等也補得到'}</span>
           <div class="btn-row"><button class="btn-small" id="bkImport">匯入 CSV</button></div></div>
       </div></div>`;
@@ -224,7 +248,9 @@ function bkShortcutHelp() {
   };
 }
 document.addEventListener('click', e => {
-  const t = e.target.closest('#bkPull,#bkHow,#bkImport,#bkCopyUrl'); if (!t) return;
+  const t = e.target.closest('#bkPull,#bkHow,#bkHowA,#bkImport,#bkCopyUrl,#bkCopyBody'); if (!t) return;
+  if (t.id === 'bkHowA') return bkAndroidHelp();
+  if (t.id === 'bkCopyBody') return copy(bkBody());
   if (t.id === 'bkPull') return bkInbox(true);
   if (t.id === 'bkHow') return bkShortcutHelp();
   if (t.id === 'bkImport') return bkImportHelp();
