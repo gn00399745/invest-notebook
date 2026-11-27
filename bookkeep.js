@@ -76,12 +76,29 @@ function bkParse(txt) {
     return rows.filter(r => r[0] === 'M').map(r => ({ date: bkDate(r[iD]), shop: r[iS] || '', amt: bkAmt(r[iA]), inv: r[iN] || '', bad: /作廢|退回|折讓/.test(r[iT] || ''), items: (items[r[iN]] || []).join('、') }))
       .filter(x => x.date && x.amt > 0 && !x.bad && !(x.inv && seen.has(x.inv)) && (seen.add(x.inv), true));
   }
+  // 財政部「載具消費明細」下載檔：一列一個品項（載具自訂名稱、發票日期、發票號碼、發票金額…賣方名稱…消費明細_品名），同一張發票合成一筆
+  const hd = rows.slice(0, 5).findIndex(r => r.includes('發票號碼') && r.some(c => /消費明細.*品名|^品名$/.test(c)));
+  if (hd >= 0) {
+    const h = rows[hd], at = re => h.findIndex(c => re.test(c));
+    const iD = at(/發票日期/), iN = at(/發票號碼/), iA = at(/^發票金額$/), iT = at(/發票狀態|狀態/), iS = at(/賣方名稱/), iB = at(/賣方統一編號|賣方統編/), iQ = at(/消費明細.*數量/), iL = at(/消費明細.*金額/), iP = at(/消費明細.*品名|^品名$/);
+    const M = new Map();
+    rows.slice(hd + 1).forEach(r => {
+      const inv = (r[iN] || '').trim(), date = bkDate(r[iD]); if (!inv || !date) return;  // 檔尾的說明文字沒有發票號碼
+      const o = M.get(inv) || M.set(inv, { date, shop: r[iS] || '', ban: iB >= 0 ? r[iB] || '' : '', inv, amt: 0, its: [], bad: false }).get(inv);
+      o.amt += bkAmt(iL >= 0 ? r[iL] : r[iA]);
+      if (iT >= 0 && /作廢|退回/.test(r[iT] || '')) o.bad = true;
+      const nm = (r[iP] || '').trim(), q = iQ >= 0 ? bkAmt(r[iQ]) : 1;
+      if (nm && !/^(商品)?(折價|折扣|折讓)$|促銷折扣|紅利|點數兌換/.test(nm)) o.its.push(q > 1 ? `${nm}×${q}` : nm);
+    });
+    return [...M.values()].map(o => ({ date: o.date, shop: o.shop, ban: o.ban, inv: o.inv, amt: Math.round(o.amt * 100) / 100, items: o.its.join('、'), bad: o.bad }))
+      .filter(x => x.amt > 0 && !x.bad);
+  }
   // 一般 CSV（信用卡、銀行帳單）：找有「日期」和「金額」的標題列
   const hi = rows.slice(0, 15).findIndex(r => r.some(c => /日期|^(消費|交易|入帳)日$/.test(c)) && r.some(c => /金額|支出|小計/.test(c)));
   if (hi < 0) return null;
   const h = rows[hi], find = (...res) => { for (const re of res) { const i = h.findIndex(c => re.test(c)); if (i >= 0) return i; } return -1; };
   const iD = find(/消費日|交易日|發票日期/, /日期/, /入帳日/), iA = find(/新臺幣金額|台幣金額|消費金額|交易金額|總金額/, /支出/, /金額/, /小計/);
-  const iS = find(/店名|商店|特店|商家/, /消費明細|摘要|說明|名稱|項目|備註/), iN = find(/發票號碼/), iT = find(/狀態/);
+  const iS = find(/賣方名稱|店名|商店|特店|商家/, /消費明細|摘要|說明|^(?!.*載具).*名稱|項目|備註/), iN = find(/發票號碼/), iT = find(/狀態/);
   if (iD < 0 || iA < 0) return null;
   return rows.slice(hi + 1).map(r => ({ date: bkDate(r[iD]), shop: iS >= 0 ? r[iS] || '' : '', amt: bkAmt(r[iA]), inv: iN >= 0 ? r[iN] || '' : '', items: '', bad: iT >= 0 && /作廢|退回|取消/.test(r[iT] || '') }))
     .filter(x => x.date && x.amt > 0 && !x.bad);
@@ -104,27 +121,31 @@ function bkImportHelp() {
 function bkPreview(list, fileName) {
   const used = new Set();
   const rows = list.sort((a, b) => a.date.localeCompare(b.date)).map(x => {
-    const dup = S.ledger.find(e => x.inv && e.inv === x.inv) || bkDup(x.date, x.amt, used);
+    // 舊版把同一張發票拆成好幾筆、店名記成「手機條碼」等載具名稱：這次合成一筆換掉
+    const olds = x.inv ? S.ledger.filter(e => e.src === 'csv' && e.inv === x.inv) : [];
+    const fix = olds.length && (olds.length > 1 || /載具|手機條碼/.test(olds[0].note || '') || (x.items && !olds[0].items)) ? olds : null;
+    const dup = fix ? null : (olds[0] || bkDup(x.date, x.amt, used));
     if (dup) used.add(dup.id);
-    return { ...x, dup, cat: bkGuess(x.shop, x.items) };
+    return { ...x, dup, fix, cat: fix ? (fix.find(e => e.cat && e.cat !== '其他')?.cat || bkGuess(x.shop, x.items)) : bkGuess(x.shop, x.items) };
   });
-  const fresh = rows.filter(r => !r.dup).length;
+  const fresh = rows.filter(r => !r.dup).length, nFix = rows.filter(r => r.fix).length;
   const catSel = (r, i) => `<select name="bkcat${i}">${CATS['支出'].map(([c, ic]) => `<option value="${c}" ${c === r.cat ? 'selected' : ''}>${ic} ${c}</option>`).join('')}</select>`;
   openModal({
     title: `匯入 ${rows.length} 筆`, saveText: `記下勾選的 ${fresh} 筆`,
-    body: `<p class="lead">${esc(fileName)}：新的 ${fresh} 筆${rows.length - fresh ? `，已記過 ${rows.length - fresh} 筆（沒勾，不會重複記）` : ''}。分類是自動猜的，改過一次之後同一家店就會記住。</p>
+    body: `<p class="lead">${esc(fileName)}：新的 ${fresh} 筆${rows.length - fresh ? `，已記過 ${rows.length - fresh} 筆（沒勾，不會重複記）` : ''}${nFix ? `。其中 ${nFix} 張發票以前被拆成多筆或沒有店名，記下時會換成合併後的一筆` : ''}。分類是自動猜的，改過一次之後同一家店就會記住。</p>
       ${paySelectHTML({ pay: 'mobile' }, '支出', '付款方式（全部套用）')}
       <label class="tog" style="margin:4px 0 10px"><input type="checkbox" name="noBal" value="1" checked> 只記收支，不改存款餘額</label>
       <div class="bk-list">${rows.map((r, i) => `<div class="bk-r ${r.dup ? 'dup' : ''}">
         <label class="bk-ck"><input type="checkbox" data-bki="${i}" ${r.dup ? '' : 'checked'}></label>
-        <div class="bk-t"><b>${esc(bkNorm(r.shop) || r.shop || '（沒有店名）')}</b><em>${esc(r.date.slice(5).replace('-', '/'))}${r.items ? '・' + esc(r.items.slice(0, 40)) : ''}${r.dup ? '・<span class="bk-tag">已記過</span>' : ''}</em></div>
+        <div class="bk-t"><b>${esc(bkNorm(r.shop) || r.shop || '（沒有店名）')}</b><em>${esc(r.date.slice(5).replace('-', '/'))}${r.items ? '・' + esc(r.items.slice(0, 40)) : ''}${r.dup ? '・<span class="bk-tag">已記過</span>' : ''}${r.fix ? `・<span class="bk-tag">換掉舊的 ${r.fix.length} 筆</span>` : ''}</em></div>
         ${catSel(r, i)}<span class="bk-a">${fmt(r.amt)}</span></div>`).join('')}</div>`,
     onSave: (d, body) => {
       const P = parsePay(d.pay), a = acctById(P.acct); let n = 0, last = '';
       body.querySelectorAll('[data-bki]').forEach(ck => {
         if (!ck.checked) return;
         const r = rows[+ck.dataset.bki];
-        const e = { id: uid(), date: r.date, type: '支出', cat: d['bkcat' + ck.dataset.bki] || r.cat, amount: String(r.amt), ...P, ccy: a?.ccy || 'TWD', note: bkNorm(r.shop) || r.shop || '發票', shop: r.shop, inv: r.inv || '', src: 'csv', noBal: d.noBal ? 1 : 0 };
+        if (r.fix) { const ids = new Set(r.fix.map(e => e.id)); r.fix.forEach(e => applyLedger(e, -1)); S.ledger = S.ledger.filter(e => !ids.has(e.id)); }
+        const e = { id: uid(), date: r.date, type: '支出', cat: d['bkcat' + ck.dataset.bki] || r.cat, amount: String(r.amt), ...P, ccy: a?.ccy || 'TWD', note: bkNorm(r.shop) || r.shop || '發票', shop: r.shop, inv: r.inv || '', ...(r.ban ? { ban: r.ban } : {}), ...(r.items ? { items: r.items } : {}), src: 'csv', noBal: d.noBal ? 1 : 0 };
         S.ledger.push(e); applyLedger(e, 1); n++; if (r.date > last) last = r.date;
       });
       if (last) S.ledgerMonth = last.slice(0, 7);
