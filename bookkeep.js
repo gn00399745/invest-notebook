@@ -120,7 +120,7 @@ function bkParse(txt) {
   const iS = find(/賣方名稱|店名|商店|特店|商家/, /消費明細|摘要|說明|^(?!.*載具).*名稱|項目|備註/), iN = find(/發票號碼/), iT = find(/狀態/);
   if (iD < 0 || iA < 0) return null;
   return rows.slice(hi + 1).map(r => ({ date: bkDate(r[iD]), shop: iS >= 0 ? r[iS] || '' : '', amt: bkAmt(r[iA]), inv: iN >= 0 ? r[iN] || '' : '', items: '', bad: iT >= 0 && /作廢|退回|取消/.test(r[iT] || '') }))
-    .filter(x => x.date && x.amt > 0 && !x.bad);
+    .filter(x => x.date && x.amt > 0 && !x.bad && !/繳款|扣繳|溢繳|自動轉帳繳|退款|退貨|沖銷/.test(x.shop));
 }
 
 /* ---------- 發票明細（點收支明細裡的發票） ---------- */
@@ -144,16 +144,22 @@ function bkInvoice(e) {
 /* ---------- 匯入畫面 ---------- */
 function bkImportHelp() {
   openModal({
-    title: '匯入電子發票／帳單', noSave: true,
-    body: `<p class="lead">結帳時出示<b>手機條碼載具</b>，消費就會進到財政部的電子發票平台。一個月匯入一次就好。</p>
+    title: '匯入信用卡帳單', noSave: true,
+    body: `<p class="lead">帳單出來後匯入一次，這個月刷的卡就全部記好了。已經記過的（同一天、同金額）會自動跳過，不會重複。</p>
       <ol class="gas-steps">
-        <li>用瀏覽器打開財政部電子發票整合服務平台（einvoice.nat.gov.tw），用手機條碼登入</li>
-        <li>到載具的消費明細查詢，選好月份，下載 CSV 檔</li>
+        <li>用瀏覽器登入<b>銀行網銀</b>，到「信用卡」→「帳單明細」或「消費明細」（各家名稱不太一樣）</li>
+        <li>選好月份，按<b>下載</b>或<b>匯出</b>，選 Excel 或 CSV 都可以</li>
         <li>回到這裡按下面的按鈕，選剛下載的檔案</li>
       </ol>
-      <div class="help" style="margin-bottom:10px">信用卡、銀行網銀匯出的 CSV 帳單也可以，只要有「日期」和「金額」欄位。已經記過的（同一天、同金額）會自動跳過。</div>
-      <label class="btn-primary" style="cursor:pointer;display:inline-block">選擇 CSV 檔<input type="file" accept=".csv,.txt,text/csv,text/plain" id="bkFile" hidden></label>`,
+      <div class="help" style="margin-bottom:10px">只能下載 PDF 帳單的銀行沒辦法匯入。繳卡費、退款那幾列會自動略過。<br>財政部電子發票平台下載的 CSV 也能匯入，付現金的消費可以用它補。</div>
+      <label class="btn-primary" style="cursor:pointer;display:inline-block">選擇帳單檔案<input type="file" accept=".csv,.txt,.xls,.xlsx,text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" id="bkFile" hidden></label>`,
   });
+}
+// 信用卡帳單（沒有發票號碼）預設記到那張卡：檔名對得到就用那張，只有一張卡就用它
+function bkPayDefault(list, fileName) {
+  if (list.some(x => x.inv)) return { pay: 'mobile' };
+  const cs = S.ccards || [], c = bkCard(String(fileName || '').replace(/\.[a-z]+$/i, '')) || (cs.length === 1 ? cs[0] : null);
+  return c ? { card: c.id } : { pay: 'mobile' };
 }
 function bkPreview(list, fileName) {
   const used = new Set();
@@ -175,7 +181,7 @@ function bkPreview(list, fileName) {
   openModal({
     title: `匯入 ${rows.length} 筆`, saveText: fresh ? `記下勾選的 ${fresh} 筆` : '確定',
     body: `<p class="lead">${esc(fileName)}：新的 ${fresh} 筆${rows.length - fresh - nMb ? `，已記過 ${rows.length - fresh - nMb} 筆（沒勾，不會重複記）` : ''}${nFix ? `。其中 ${nFix} 張發票以前被拆成多筆或沒有店名，記下時會換成合併後的一筆` : ''}${nUp ? `。已記過的 ${nUp} 張會補上發票明細` : ''}${nMg ? `。有 ${nMg} 張對到手機支付或手動記的帳，會把發票明細補進那一筆，不另外記` : ''}${nMb ? `。<b>${nMb} 張金額不同，但同一天、同一家店已經有一筆</b>，可能是同一筆消費（折抵、優惠）：預設不勾，只把明細補進那一筆；確定是另一筆消費再勾起來` : ''}。分類是自動猜的，改過一次之後同一家店就會記住。</p>
-      ${paySelectHTML({ pay: 'mobile' }, '支出', '付款方式（全部套用）')}
+      ${paySelectHTML(bkPayDefault(list, fileName), '支出', '付款方式（全部套用）')}
       <label class="tog" style="margin:4px 0 10px"><input type="checkbox" name="noBal" value="1" checked> 只記收支，不改存款餘額</label>
       <div class="bk-list">${rows.map((r, i) => `<div class="bk-r ${r.dup ? 'dup' : r.maybe ? 'maybe' : ''}">
         <label class="bk-ck"><input type="checkbox" data-bki="${i}" ${r.dup || r.maybe ? '' : 'checked'}></label>
@@ -201,23 +207,40 @@ function bkPreview(list, fileName) {
     },
   });
 }
-document.addEventListener('change', e => {
+// Excel 帳單：要用時才載入 SheetJS，每個工作表轉成 CSV 試著解讀
+let bkXlsx = null;
+function bkLoadXlsx() {
+  return bkXlsx || (bkXlsx = new Promise((ok, no) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    sc.onload = () => ok(window.XLSX); sc.onerror = () => { bkXlsx = null; no(new Error('讀取 Excel 的元件載入失敗，請確認有網路')); };
+    document.head.appendChild(sc);
+  }));
+}
+function bkDone(list, name) {
+  if (!list) return toast('看不懂這個檔案：需要有「日期」和「金額」欄位');
+  if (!list.length) return toast('檔案裡沒有可以匯入的消費');
+  bkPreview(list, name);
+}
+document.addEventListener('change', async e => {
   const t = e.target; if (t.id !== 'bkFile' || !t.files[0]) return;
-  const f = t.files[0], fr = new FileReader();
-  fr.onload = () => {
-    let txt = fr.result;
-    // 舊系統匯出的檔案常是 Big5，UTF-8 解不出中文時改用 Big5
-    if (/�/.test(txt.slice(0, 2000)) && !t._big5) { t._big5 = 1; const f2 = new FileReader(); f2.onload = () => go2(f2.result); f2.readAsText(f, 'big5'); return; }
-    go2(txt);
-  };
-  const go2 = txt => {
-    t._big5 = 0;
-    const list = bkParse(txt);
-    if (!list) return toast('看不懂這個檔案：需要有「日期」和「金額」欄位');
-    if (!list.length) return toast('檔案裡沒有可以匯入的消費');
-    bkPreview(list, f.name);
-  };
-  fr.readAsText(f, 'utf-8');
+  const f = t.files[0]; t.value = '';
+  const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+  // xlsx 是 zip（PK），舊版 xls 是 OLE（D0 CF）；有些銀行的 .xls 其實是 HTML，SheetJS 也讀得懂
+  if (/\.xlsx?$/i.test(f.name) || (head[0] === 0x50 && head[1] === 0x4b) || (head[0] === 0xd0 && head[1] === 0xcf)) {
+    try {
+      toast('讀取 Excel…');
+      const X = await bkLoadXlsx(), wb = X.read(await f.arrayBuffer(), { type: 'array', cellDates: true, dateNF: 'yyyy/mm/dd' });
+      let list = null;
+      for (const n of wb.SheetNames) { const l = bkParse(X.utils.sheet_to_csv(wb.Sheets[n], { rawNumbers: true, dateNF: 'yyyy/mm/dd' })); if (l && l.length) { list = l; break; } if (l && !list) list = l; }
+      return bkDone(list, f.name);
+    } catch (er) { return toast(er.message || '讀不了這個 Excel 檔'); }
+  }
+  const read = enc => new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsText(f, enc); });
+  let txt = await read('utf-8');
+  // 銀行匯出的檔案常是 Big5，UTF-8 解不出中文時改用 Big5
+  if (/\uFFFD/.test(txt.slice(0, 2000))) txt = await read('big5');
+  bkDone(bkParse(txt), f.name);
 });
 
 /* ---------- Apple Pay 收件匣 ---------- */
@@ -279,27 +302,6 @@ function bkShortcutHelp() {
   });
 }
 
-// Android：MacroDroid 讀 Google 錢包（或銀行 App）的付款通知，送到試算表
-const bkBody = () => `{"key":"這裡換成你的備份密碼","action":"quick","title":"[notification_title]","text":"[notification]","card":"[app_name]"}`;
-function bkAndroidHelp() {
-  const c = gasCfg();
-  openModal({
-    title: '設定 Android：Google Pay 付款後自動記帳', noSave: true,
-    body: `<p class="lead">Google 錢包付款後會跳出通知。用免費的 <b>MacroDroid</b> App 把通知內容送到你的 Google 試算表，試算表會從文字裡找出金額和店名，下次打開 App 就自動記好。</p>
-      ${c.url ? '' : '<p class="lead" style="color:var(--rise)">⚠️ 要先到「設定與備份」接上 Google 試算表。</p>'}
-      <ol class="gas-steps">
-        <li>到 Play 商店安裝「<b>MacroDroid</b>」，打開後按「<b>新增巨集</b>」</li>
-        <li><b>觸發條件</b>：選「通知」→「已收到通知」→ 應用程式選「<b>Google 錢包</b>」（也可以加選銀行 App，連實體卡刷卡也抓得到）→ 內容選「任何」。第一次會要求開<b>通知存取權</b>，請允許</li>
-        <li><b>動作</b>：選「網路」→「<b>HTTP 請求</b>」→ 方法選 <b>POST</b>，網址貼上：<br><button type="button" class="btn-small" id="bkCopyUrl" ${c.url ? '' : 'disabled'}>複製我的 Apps Script 網址</button></li>
-        <li>內容類型選 <b>application/json</b>，內容貼上這段，再把「這裡換成你的備份密碼」改成你的密碼：<br><button type="button" class="btn-small" id="bkCopyBody">複製內容</button>
-          <div class="bk-kv"><code>[notification_title]</code>通知標題（通常是店名）<br><code>[notification]</code>通知內文（金額、卡號末四碼）<br><code>[app_name]</code>哪個 App 發的通知</div>
-          <div class="help">這三個方括號是 MacroDroid 的「魔術文字」。如果你的版本名稱不同，在內容欄按「…」從清單插入標題、內文、App 名稱即可。</div></li>
-        <li>儲存巨集。到手機「設定 → 電池」把 MacroDroid 設成<b>不限制</b>，不然手機可能把它關掉</li>
-      </ol>
-      <div class="help">設好後付一筆，再到這頁按「↻ 收進來」確認。退款、付款失敗的通知會自動略過；同一則通知送兩次也只記一次。<br>在信用卡名稱後面加上卡號末四碼（例如「玉山 Pi 卡 1234」），通知裡有末四碼時就會自動算到那張卡。<br>通知的寫法各家不同，如果金額或店名抓錯，試算表「記帳收件匣」的「通知原文」欄有原始文字，可以貼給我調整。Google 錢包的付款通知不能關掉。</div>`,
-  });
-}
-
 /* ---------- 收支頁：懶人記帳卡片 ---------- */
 {
   const base = PAGES.ledger;
@@ -308,10 +310,10 @@ function bkAndroidHelp() {
     const ap = S.ledger.filter(e => e.src === 'applepay' && ym(e.date || '') === m).length, cv = S.ledger.filter(e => e.src === 'csv' && ym(e.date || '') === m).length;
     const card = `<div class="card"><h3 class="gold-bar">⚡ 懶人記帳</h3>
       <div class="bk-two">
-        <div class="bk-way"><b>📱 手機支付自動記</b><span>${c.url ? (ap ? `這個月自動記了 ${ap} 筆` : 'Apple Pay、Google Pay 付款後自動送進來') : '要先接上 Google 試算表'}</span>
-          <div class="btn-row">${c.url ? '<button class="btn-small" id="bkPull">↻ 收進來</button>' : '<button class="btn-small" data-go="settings">去設定</button>'}<button class="btn-small ghost" id="bkHow">iPhone</button><button class="btn-small ghost" id="bkHowA">Android</button></div></div>
-        <div class="bk-way"><b>🧾 匯入電子發票</b><span>${cv ? `這個月匯入了 ${cv} 筆` : '一個月一次，LINE Pay、街口等也補得到'}</span>
-          <div class="btn-row"><button class="btn-small" id="bkImport">匯入 CSV</button></div></div>
+        <div class="bk-way"><b>📱 手機支付自動記</b><span>${c.url ? (ap ? `這個月自動記了 ${ap} 筆` : 'iPhone 的 Apple Pay 付款後自動送進來') : '要先接上 Google 試算表'}</span>
+          <div class="btn-row">${c.url ? '<button class="btn-small" id="bkPull">↻ 收進來</button>' : '<button class="btn-small" data-go="settings">去設定</button>'}<button class="btn-small ghost" id="bkHow">iPhone 設定</button></div></div>
+        <div class="bk-way"><b>💳 匯入信用卡帳單</b><span>${cv ? `這個月匯入了 ${cv} 筆` : '帳單出來後匯入一次，Google Pay、LINE Pay 刷的卡都在上面'}</span>
+          <div class="btn-row"><button class="btn-small" id="bkImport">匯入帳單</button></div></div>
       </div></div>`;
     // 插在「明細」卡片前面；找不到就放最後，不會整張不見
     const html = base(), at = html.search(/<div class="card"[^>]*><h3 class="gold-bar">明細<\/h3>/);
@@ -319,9 +321,7 @@ function bkAndroidHelp() {
   };
 }
 document.addEventListener('click', e => {
-  const t = e.target.closest('#bkPull,#bkHow,#bkHowA,#bkImport,#bkCopyUrl,#bkCopyBody'); if (!t) return;
-  if (t.id === 'bkHowA') return bkAndroidHelp();
-  if (t.id === 'bkCopyBody') return copy(bkBody());
+  const t = e.target.closest('#bkPull,#bkHow,#bkImport,#bkCopyUrl'); if (!t) return;
   if (t.id === 'bkPull') return bkInbox(true);
   if (t.id === 'bkHow') return bkShortcutHelp();
   if (t.id === 'bkImport') return bkImportHelp();
