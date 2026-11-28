@@ -313,7 +313,9 @@ function bkAndroidHelp() {
         <div class="bk-way"><b>🧾 匯入電子發票</b><span>${cv ? `這個月匯入了 ${cv} 筆` : '一個月一次，LINE Pay、街口等也補得到'}</span>
           <div class="btn-row"><button class="btn-small" id="bkImport">匯入 CSV</button></div></div>
       </div></div>`;
-    return base().replace('<div class="card"><h3 class="gold-bar">明細</h3>', card + '<div class="card"><h3 class="gold-bar">明細</h3>');
+    // 插在「明細」卡片前面；找不到就放最後，不會整張不見
+    const html = base(), at = html.search(/<div class="card"[^>]*><h3 class="gold-bar">明細<\/h3>/);
+    return at < 0 ? html + card : html.slice(0, at) + card + html.slice(at);
   };
 }
 document.addEventListener('click', e => {
