@@ -1468,3 +1468,38 @@ i.c1, .w-legend i.c1 { background: #3b82c4; } i.c2, .w-legend i.c2 { background:
 .bk-einv .btn-row { flex-wrap: wrap; }
 a.btn-small { text-decoration: none; display: inline-flex; align-items: center; }
 .card.alert.bk-rem { border-color: var(--gold); }
+
+/* 節流：預算與固定花費 */
+.bg-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 14px; margin-bottom: 6px; }
+.bg-big { font-size: 22px; font-weight: 700; }
+.bg-big small, .bg-v small { font-size: 12px; font-weight: 400; color: var(--muted, #7a8699); }
+.bg-bar { position: relative; display: block; height: 8px; border-radius: 99px; background: var(--line); overflow: visible; }
+.bg-bar i { display: block; height: 100%; border-radius: 99px; background: var(--good, #1e9e5a); }
+.bg-bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text, #222); opacity: .55; text-decoration: none; }
+.bg-total { height: 10px; margin-bottom: 4px; }
+.fast > .bg-bar i, .bg-bar.fast i { background: var(--gold); }
+.over > .bg-bar i, .bg-bar.over i { background: var(--rise, #d64545); }
+.bg-sum.over .bg-big { color: var(--rise, #d64545); }
+.bg-row { display: grid; grid-template-columns: 5.5em 1fr auto; align-items: center; gap: 4px 10px; padding: 7px 4px; font-size: 14px; }
+.bg-row .bg-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bg-row .bg-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bg-row em { grid-column: 1 / -1; font-style: normal; font-size: 12px; margin-top: -2px; }
+.bg-row.over em { color: var(--rise, #d64545); } .bg-row.fast em { color: var(--gold); }
+.bg-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.bg-e { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.bg-e small { margin-left: 6px; font-size: 11px; color: var(--muted, #7a8699); }
+.bg-e input { width: 100%; }
+.bg-home { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; cursor: pointer; border-left: 4px solid var(--gold); font-size: 14px; }
+.bg-home em { margin-left: auto; font-style: normal; font-size: 13px; color: var(--muted, #7a8699); }
+.fx-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.fx-sum em { display: block; font-style: normal; font-size: 12px; color: var(--muted, #7a8699); }
+.fx-sum b { font-size: 18px; }
+.fx-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.fx-row em { display: block; font-style: normal; font-size: 12px; color: var(--muted, #7a8699); }
+.fx-row.stale .fx-n em { color: var(--gold); }
+.fx-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fx-v small { font-size: 11px; color: var(--muted, #7a8699); }
+.fx-act { grid-column: 1 / -1; flex-wrap: wrap; }
+.fx-more summary { cursor: pointer; font-size: 13px; padding: 8px 0; color: var(--muted, #7a8699); }
+.fx-saved { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 14px; }
+.fx-saved small { display: block; font-size: 12px; color: var(--muted, #7a8699); }
