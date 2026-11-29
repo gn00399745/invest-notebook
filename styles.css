@@ -1464,3 +1464,7 @@ i.c1, .w-legend i.c1 { background: #3b82c4; } i.c2, .w-legend i.c2 { background:
 .inv-diff { display: block; color: var(--muted); font-size: 12px; }
 .bk-note { display: block; font-size: 12px; line-height: 1.35; color: var(--gold, #c9a227); white-space: normal; margin-top: 2px; }
 .bk-note.warn { color: #d9822b; font-weight: 600; }
+.bk-einv { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line, rgba(127,127,127,.2)); font-size: 13px; }
+.bk-einv .btn-row { flex-wrap: wrap; }
+a.btn-small { text-decoration: none; display: inline-flex; align-items: center; }
+.card.alert.bk-rem { border-color: var(--gold); }

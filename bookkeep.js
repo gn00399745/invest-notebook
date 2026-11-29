@@ -151,7 +151,7 @@ function bkImportHelp() {
         <li>選好月份，按<b>下載</b>或<b>匯出</b>，選 Excel 或 CSV 都可以</li>
         <li>回到這裡按下面的按鈕，選剛下載的檔案</li>
       </ol>
-      <div class="help" style="margin-bottom:10px">只能下載 PDF 帳單的銀行沒辦法匯入。繳卡費、退款那幾列會自動略過。<br>財政部電子發票平台下載的 CSV 也能匯入，付現金的消費可以用它補。</div>
+      <div class="help" style="margin-bottom:10px">只能下載 PDF 帳單的銀行沒辦法匯入。繳卡費、退款那幾列會自動略過。<br><a href="${BK_EINV}" target="_blank" rel="noopener">財政部電子發票平台 ↗</a>下載的載具消費明細 CSV 也能匯入，付現金的消費可以用它補。</div>
       <label class="btn-primary" style="cursor:pointer;display:inline-block">選擇帳單檔案<input type="file" accept=".csv,.txt,.xls,.xlsx,text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" id="bkFile" hidden></label>`,
   });
 }
@@ -302,6 +302,34 @@ function bkShortcutHelp() {
   });
 }
 
+/* ---------- 每月提醒：去財政部下載上個月的發票 ---------- */
+const BK_EINV = 'https://www.einvoice.nat.gov.tw/';
+function bkPrevM() { const d = new Date(today() + 'T00:00:00'); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+// 每月 3 號起（發票上傳要一兩天），上個月還沒有任何一張匯入的發票、也沒按「這個月不用」就提醒
+function bkInvDue() {
+  const t = today(), pm = bkPrevM();
+  if (+t.slice(8, 10) < 3 || !pm || S.bkInvSkip === pm || S.bkInvRemind === 'off') return '';
+  return S.ledger.some(e => e.inv && ym(e.date || '') === pm) ? '' : pm;
+}
+// Google 日曆：每月 5 號的重複提醒，說明裡附網站連結
+function bkCalUrl() {
+  const d = new Date(today() + 'T00:00:00'); if (d.getDate() >= 5) d.setMonth(d.getMonth() + 1); d.setDate(5);
+  const f = x => `${x.getFullYear()}${String(x.getMonth() + 1).padStart(2, '0')}${String(x.getDate()).padStart(2, '0')}`, e = new Date(d); e.setDate(6);
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: '下載上個月的電子發票', dates: `${f(d)}/${f(e)}`, recur: 'RRULE:FREQ=MONTHLY;BYMONTHDAY=5',
+    details: `登入財政部電子發票平台，下載上個月的載具消費明細 CSV，再到 AI 投資筆記的收支頁匯入。\n${BK_EINV}\n${location.origin}/#ledger` });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+function bkInvAlert() {
+  const pm = bkInvDue(); if (!pm) return '';
+  return `<div class="card alert bk-rem"><div class="card-head"><h3 class="gold-bar">🔔 ${+pm.slice(5)} 月的電子發票還沒匯入</h3></div>
+    <p class="lead">到財政部電子發票平台用手機條碼登入，下載 ${+pm.slice(5)} 月的載具消費明細 CSV，再回來匯入。</p>
+    <div class="btn-row"><a class="btn-small" href="${BK_EINV}" target="_blank" rel="noopener">打開財政部網站 ↗</a><button class="btn-small" id="bkImport">匯入</button><button class="btn-small ghost" id="bkInvSkip" data-m="${pm}">這個月不用</button></div></div>`;
+}
+{
+  const base = PAGES.home;
+  PAGES.home = () => { const html = base(), a = bkInvAlert(), at = html.indexOf('<div class="hg-pair">'); return a && at >= 0 ? html.slice(0, at) + a + html.slice(at) : html; };
+}
+
 /* ---------- 收支頁：懶人記帳卡片 ---------- */
 {
   const base = PAGES.ledger;
@@ -314,14 +342,19 @@ function bkShortcutHelp() {
           <div class="btn-row">${c.url ? '<button class="btn-small" id="bkPull">↻ 收進來</button>' : '<button class="btn-small" data-go="settings">去設定</button>'}<button class="btn-small ghost" id="bkHow">iPhone 設定</button></div></div>
         <div class="bk-way"><b>💳 匯入信用卡帳單</b><span>${cv ? `這個月匯入了 ${cv} 筆` : '帳單出來後匯入一次，Google Pay、LINE Pay 刷的卡都在上面'}</span>
           <div class="btn-row"><button class="btn-small" id="bkImport">匯入帳單</button></div></div>
-      </div></div>`;
+      </div>
+      <div class="bk-einv"><span>🧾 財政部電子發票：每月 3 號起，上個月的發票還沒匯入就會提醒你</span>
+        <span class="btn-row"><a class="btn-small ghost" href="${BK_EINV}" target="_blank" rel="noopener">打開網站 ↗</a><a class="btn-small ghost" href="${bkCalUrl()}" target="_blank" rel="noopener">加到 Google 日曆</a><button class="btn-small ghost" id="bkRemTog">${S.bkInvRemind === 'off' ? '開啟提醒' : '關閉提醒'}</button></span></div></div>`;
+    const alert = bkInvAlert();
     // 插在「明細」卡片前面；找不到就放最後，不會整張不見
     const html = base(), at = html.search(/<div class="card"[^>]*><h3 class="gold-bar">明細<\/h3>/);
-    return at < 0 ? html + card : html.slice(0, at) + card + html.slice(at);
+    return at < 0 ? html + alert + card : html.slice(0, at) + alert + card + html.slice(at);
   };
 }
 document.addEventListener('click', e => {
-  const t = e.target.closest('#bkPull,#bkHow,#bkImport,#bkCopyUrl'); if (!t) return;
+  const t = e.target.closest('#bkPull,#bkHow,#bkImport,#bkCopyUrl,#bkInvSkip,#bkRemTog'); if (!t) return;
+  if (t.id === 'bkInvSkip') { S.bkInvSkip = t.dataset.m; save(); render(); return toast('好，這個月不再提醒'); }
+  if (t.id === 'bkRemTog') { S.bkInvRemind = S.bkInvRemind === 'off' ? '' : 'off'; save(); render(); return toast(S.bkInvRemind === 'off' ? '已關閉每月發票提醒' : '已開啟每月發票提醒'); }
   if (t.id === 'bkPull') return bkInbox(true);
   if (t.id === 'bkHow') return bkShortcutHelp();
   if (t.id === 'bkImport') return bkImportHelp();
